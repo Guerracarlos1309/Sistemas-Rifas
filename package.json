@@ -1,0 +1,15 @@
+{
+  "name": "sistema-de-rifas",
+  "version": "1.0.0",
+  "description": "Sistema de Gestión de Rifas y Sorteos con Notificaciones WhatsApp, React, Node.js y PostgreSQL",
+  "scripts": {
+    "dev": "npm run dev:frontend",
+    "dev:backend": "cd backend && npm run dev",
+    "dev:frontend": "cd frontend && npm run dev",
+    "start:backend": "cd backend && npm start",
+    "db:init": "cd backend && npm run db:init"
+  },
+  "keywords": ["rifa", "sorteo", "react", "nodejs", "postgresql", "whatsapp"],
+  "author": "",
+  "license": "MIT"
+}
