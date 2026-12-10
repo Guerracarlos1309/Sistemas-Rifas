@@ -10,12 +10,14 @@ import {
 import { api } from '../services/api';
 import { getTicketBuyers } from '../utils/ticketBuyers';
 import { AdminBuyerListEditor } from './AdminBuyerListEditor';
+import { ConfirmModal } from './ConfirmModal';
 
 export const AdminEditTicketModal = ({
   isOpen,
   onClose,
   raffleId,
   ticket,
+  customers = [],
   onSuccess,
 }) => {
   const [buyers, setBuyers] = useState([{ name: '', phone: '' }]);
@@ -23,6 +25,8 @@ export const AdminEditTicketModal = ({
   const [notes, setNotes] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
+  const [isReleaseConfirmOpen, setIsReleaseConfirmOpen] = useState(false);
+  const [releaseError, setReleaseError] = useState(null);
 
   useEffect(() => {
     if (ticket) {
@@ -31,6 +35,8 @@ export const AdminEditTicketModal = ({
       setStatus(ticket.status || 'available');
       setNotes(ticket.notes || '');
       setError(null);
+      setIsReleaseConfirmOpen(false);
+      setReleaseError(null);
     }
   }, [ticket, isOpen]);
 
@@ -83,14 +89,15 @@ export const AdminEditTicketModal = ({
   };
 
   const handleQuickRelease = async () => {
-    setError(null);
+    setReleaseError(null);
     setLoading(true);
     try {
       await api.updateTicketStatus(raffleId, ticket.number, 'available');
+      setIsReleaseConfirmOpen(false);
       if (onSuccess) onSuccess();
       onClose();
     } catch (err) {
-      setError(err.message || 'Error al liberar boleto.');
+      setReleaseError(err.message || 'Error al liberar boleto.');
     } finally {
       setLoading(false);
     }
@@ -217,6 +224,7 @@ export const AdminEditTicketModal = ({
             <AdminBuyerListEditor
               buyers={buyers}
               onChange={setBuyers}
+              customers={customers}
               required={status === 'paid' || status === 'reserved'}
               disabled={loading}
             />
@@ -253,7 +261,10 @@ export const AdminEditTicketModal = ({
             <div style={{ marginBottom: 20 }}>
               <button
                 type="button"
-                onClick={handleQuickRelease}
+                onClick={() => {
+                  setReleaseError(null);
+                  setIsReleaseConfirmOpen(true);
+                }}
                 disabled={loading}
                 className="btn btn-secondary"
                 style={{ width: '100%', padding: '9px', fontSize: '0.82rem', color: '#f87171', borderColor: 'rgba(239, 68, 68, 0.3)' }}
@@ -293,6 +304,23 @@ export const AdminEditTicketModal = ({
           </div>
         </form>
       </div>
+
+      <ConfirmModal
+        isOpen={isReleaseConfirmOpen}
+        onClose={() => !loading && setIsReleaseConfirmOpen(false)}
+        onConfirm={handleQuickRelease}
+        loading={loading}
+        error={releaseError}
+        variant="danger"
+        title={`¿Liberar el boleto #${ticket.number}?`}
+        description={
+          <>
+            Esta acción borrará los datos del comprador asignado al boleto <strong>#{ticket.number}</strong> y lo dejará disponible nuevamente.
+          </>
+        }
+        confirmText="Sí, Liberar Boleto"
+        loadingText="Liberando..."
+      />
     </div>
   );
 };

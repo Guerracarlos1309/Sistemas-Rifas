@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { 
   ShieldCheck, 
   Lock, 
@@ -17,12 +17,16 @@ import {
   Edit3,
   X,
   FileText,
-  FileDown
+  FileDown,
+  AlertCircle,
+  BookUser
 } from 'lucide-react';
 import { api } from '../services/api';
 import { AdminAssignModal } from './AdminAssignModal';
 import { AdminEditTicketModal } from './AdminEditTicketModal';
 import { AdminExportModal } from './AdminExportModal';
+import { AdminCustomersModal } from './AdminCustomersModal';
+import { ConfirmModal } from './ConfirmModal';
 import { getTicketBuyers, formatTicketBuyersSummary } from '../utils/ticketBuyers';
 
 export const AdminPanel = ({
@@ -38,16 +42,42 @@ export const AdminPanel = ({
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [bulkNumbersInput, setBulkNumbersInput] = useState('');
-  const [isResetting, setIsResetting] = useState(false);
-  const [showResetConfirm, setShowResetConfirm] = useState(false);
+  const [bulkError, setBulkError] = useState(null);
+  const [confirmModal, setConfirmModal] = useState(null); // { type: 'reset' | 'delete' | 'release', ticket?: object }
+  const [confirmLoading, setConfirmLoading] = useState(false);
+  const [confirmError, setConfirmError] = useState(null);
   const [actionLoading, setActionLoading] = useState(null);
-  const [feedbackMsg, setFeedbackMsg] = useState(null);
+  const [feedback, setFeedback] = useState(null); // { type: 'success' | 'error', text: string }
+
+  const showFeedback = (text, type = 'success', duration = 3500) => {
+    setFeedback({ type, text });
+    if (duration > 0) {
+      setTimeout(() => {
+        setFeedback(prev => (prev?.text === text ? null : prev));
+      }, duration);
+    }
+  };
 
   // Selección de números en tablero admin
   const [selectedNumbersForAssign, setSelectedNumbersForAssign] = useState([]);
   const [isAssignModalOpen, setIsAssignModalOpen] = useState(false);
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
+  const [isCustomersModalOpen, setIsCustomersModalOpen] = useState(false);
+  const [customers, setCustomers] = useState([]);
   const [editingTicket, setEditingTicket] = useState(null);
+
+  const loadCustomers = useCallback(async () => {
+    try {
+      const list = await api.getCustomers();
+      setCustomers(list || []);
+    } catch (err) {
+      console.error('Error cargando directorio de personas:', err);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadCustomers();
+  }, [loadCustomers]);
 
   if (!selectedRaffle) {
     return (
@@ -111,11 +141,10 @@ export const AdminPanel = ({
     setActionLoading(number);
     try {
       await api.updateTicketStatus(selectedRaffle.id, number, newStatus);
-      setFeedbackMsg(`Boleto #${number} cambiado a "${newStatus}".`);
-      setTimeout(() => setFeedbackMsg(null), 3000);
+      showFeedback(`Boleto #${number} cambiado a "${newStatus}".`);
       onRefresh();
     } catch (err) {
-      alert(`Error al actualizar boleto: ${err.message}`);
+      showFeedback(`Error al actualizar boleto #${number}: ${err.message}`, 'error', 5000);
     } finally {
       setActionLoading(null);
     }
@@ -123,8 +152,9 @@ export const AdminPanel = ({
 
   // Bloqueo masivo
   const handleBulkBlock = async (statusToSet = 'blocked') => {
+    setBulkError(null);
     if (!bulkNumbersInput.trim()) {
-      alert('Ingresa los números separados por coma. Ej: 05, 12, 45');
+      setBulkError('Ingresa los números separados por coma. Ej: 05, 12, 45');
       return;
     }
     const numbers = bulkNumbersInput
@@ -132,45 +162,59 @@ export const AdminPanel = ({
       .map(s => s.trim())
       .filter(s => s.length > 0);
 
-    if (numbers.length === 0) return;
+    if (numbers.length === 0) {
+      setBulkError('Ingresa al menos un número válido separado por comas.');
+      return;
+    }
 
     try {
       await api.bulkUpdateTickets(selectedRaffle.id, numbers, statusToSet);
       setBulkNumbersInput('');
-      setFeedbackMsg(`${numbers.length} números marcados como "${statusToSet}".`);
-      setTimeout(() => setFeedbackMsg(null), 3500);
+      showFeedback(`${numbers.length} números marcados como "${statusToSet}".`);
       onRefresh();
     } catch (err) {
-      alert(`Error en actualización masiva: ${err.message}`);
+      setBulkError(`Error en actualización masiva: ${err.message}`);
     }
   };
 
-  // Reiniciar rifa
-  const handleResetRaffle = async () => {
-    setIsResetting(true);
+  const openConfirmModal = (type, ticket = null) => {
+    setConfirmError(null);
+    setConfirmModal({ type, ticket });
+  };
+
+  const closeConfirmModal = () => {
+    if (confirmLoading) return;
+    setConfirmModal(null);
+    setConfirmError(null);
+  };
+
+  const handleConfirmAction = async () => {
+    if (!confirmModal) return;
+    setConfirmError(null);
+    setConfirmLoading(true);
+
     try {
-      const res = await api.resetRaffle(selectedRaffle.id);
-      setShowResetConfirm(false);
-      setSelectedNumbersForAssign([]);
-      setFeedbackMsg(res.message || 'Rifa reiniciada correctamente.');
-      setTimeout(() => setFeedbackMsg(null), 4000);
-      onRefresh();
-    } catch (err) {
-      alert(`Error al reiniciar la rifa: ${err.message}`);
-    } finally {
-      setIsResetting(false);
-    }
-  };
-
-  // Eliminar rifa
-  const handleDeleteRaffle = async () => {
-    if (confirm(`¿Estás seguro de que deseas eliminar permanentemente la rifa "${selectedRaffle.title}"?`)) {
-      try {
+      if (confirmModal.type === 'reset') {
+        const res = await api.resetRaffle(selectedRaffle.id);
+        setSelectedNumbersForAssign([]);
+        setConfirmModal(null);
+        showFeedback(res.message || 'Rifa reiniciada correctamente.', 'success', 4000);
+        onRefresh();
+      } else if (confirmModal.type === 'delete') {
         await api.deleteRaffle(selectedRaffle.id);
+        setConfirmModal(null);
         if (onRaffleDeleted) onRaffleDeleted(selectedRaffle.id);
-      } catch (err) {
-        alert(`Error al eliminar: ${err.message}`);
+      } else if (confirmModal.type === 'release' && confirmModal.ticket) {
+        const num = confirmModal.ticket.number;
+        await api.updateTicketStatus(selectedRaffle.id, num, 'available');
+        setConfirmModal(null);
+        showFeedback(`Boleto #${num} liberado correctamente.`);
+        onRefresh();
       }
+    } catch (err) {
+      setConfirmError(err.message || 'Ocurrió un error al completar la acción.');
+    } finally {
+      setConfirmLoading(false);
     }
   };
 
@@ -215,6 +259,22 @@ export const AdminPanel = ({
             </button>
 
             <button
+              onClick={() => setIsCustomersModalOpen(true)}
+              className="btn btn-secondary"
+              style={{
+                fontSize: '0.86rem',
+                padding: '10px 15px',
+                color: '#34d399',
+                borderColor: 'rgba(16, 185, 129, 0.45)',
+                background: 'rgba(16, 185, 129, 0.1)',
+              }}
+              title="Administrar directorio interno de personas y teléfonos"
+            >
+              <BookUser size={16} />
+              Personas ({customers.length})
+            </button>
+
+            <button
               onClick={() => setIsExportModalOpen(true)}
               className="btn btn-secondary"
               style={{
@@ -236,7 +296,7 @@ export const AdminPanel = ({
             </button>
 
             <button 
-              onClick={() => setShowResetConfirm(true)} 
+              onClick={() => openConfirmModal('reset')} 
               className="btn btn-secondary" 
               style={{ fontSize: '0.85rem', color: '#fb923c', borderColor: 'rgba(249, 115, 22, 0.4)' }}
             >
@@ -245,7 +305,7 @@ export const AdminPanel = ({
             </button>
 
             <button 
-              onClick={handleDeleteRaffle} 
+              onClick={() => openConfirmModal('delete')} 
               className="btn btn-danger" 
               style={{ fontSize: '0.85rem' }}
               title="Eliminar esta rifa"
@@ -256,18 +316,32 @@ export const AdminPanel = ({
         </div>
 
         {/* Feedback Alert */}
-        {feedbackMsg && (
+        {feedback && (
           <div style={{
             marginTop: 16,
-            background: 'rgba(16, 185, 129, 0.15)',
-            border: '1px solid #10b981',
-            color: '#86efac',
+            background: feedback.type === 'error' ? 'rgba(239, 68, 68, 0.15)' : 'rgba(16, 185, 129, 0.15)',
+            border: feedback.type === 'error' ? '1px solid #ef4444' : '1px solid #10b981',
+            color: feedback.type === 'error' ? '#fca5a5' : '#86efac',
             padding: '10px 16px',
             borderRadius: 10,
             fontSize: '0.9rem',
             animation: 'fadeIn 0.2s',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 10,
           }}>
-            {feedbackMsg}
+            <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              {feedback.type === 'error' ? <AlertCircle size={16} color="#ef4444" /> : <CheckCircle2 size={16} color="#10b981" />}
+              {feedback.text}
+            </span>
+            <button
+              type="button"
+              onClick={() => setFeedback(null)}
+              style={{ background: 'transparent', border: 'none', color: 'inherit', cursor: 'pointer', padding: 2 }}
+            >
+              <X size={15} />
+            </button>
           </div>
         )}
       </div>
@@ -479,7 +553,10 @@ export const AdminPanel = ({
             type="text"
             placeholder="01, 02, 03, 10..."
             value={bulkNumbersInput}
-            onChange={(e) => setBulkNumbersInput(e.target.value)}
+            onChange={(e) => {
+              setBulkNumbersInput(e.target.value);
+              if (bulkError) setBulkError(null);
+            }}
             style={{
               flex: '1 1 240px',
               background: 'rgba(255, 255, 255, 0.05)',
@@ -501,6 +578,24 @@ export const AdminPanel = ({
             <Unlock size={14} /> Desbloquear / Dejar Libre
           </button>
         </div>
+
+        {bulkError && (
+          <div style={{
+            marginTop: 10,
+            background: 'rgba(239, 68, 68, 0.15)',
+            border: '1px solid #ef4444',
+            color: '#fca5a5',
+            padding: '8px 12px',
+            borderRadius: 8,
+            fontSize: '0.82rem',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 8,
+          }}>
+            <AlertCircle size={15} color="#ef4444" style={{ flexShrink: 0 }} />
+            <span>{bulkError}</span>
+          </div>
+        )}
       </div>
 
       {/* Detailed Management Table */}
@@ -761,7 +856,7 @@ export const AdminPanel = ({
                               {/* Liberar si tiene reserva o comprador */}
                               {ticket.status !== 'available' && ticket.status !== 'blocked' && (
                                 <button
-                                  onClick={() => handleQuickStatus(ticket.number, 'available')}
+                                  onClick={() => openConfirmModal('release', ticket)}
                                   className="btn btn-secondary"
                                   style={{ padding: '4px 8px', fontSize: '0.75rem', color: '#94a3b8' }}
                                   title="Liberar número (borrar comprador)"
@@ -791,10 +886,11 @@ export const AdminPanel = ({
         }}
         raffle={selectedRaffle}
         initialNumbers={selectedNumbersForAssign}
+        customers={customers}
         onSuccess={({ numbers, buyer_name }) => {
-          setFeedbackMsg(`¡Éxito! ${numbers.length} número(s) asignados a ${buyer_name}.`);
-          setTimeout(() => setFeedbackMsg(null), 3500);
+          showFeedback(`¡Éxito! ${numbers.length} número(s) asignados a ${buyer_name}.`);
           setSelectedNumbersForAssign([]);
+          loadCustomers();
           onRefresh();
         }}
       />
@@ -805,11 +901,20 @@ export const AdminPanel = ({
         onClose={() => setEditingTicket(null)}
         raffleId={selectedRaffle.id}
         ticket={editingTicket}
+        customers={customers}
         onSuccess={() => {
-          setFeedbackMsg(`Boleto #${editingTicket?.number} actualizado con éxito.`);
-          setTimeout(() => setFeedbackMsg(null), 3000);
+          showFeedback(`Boleto #${editingTicket?.number} actualizado con éxito.`);
+          loadCustomers();
           onRefresh();
         }}
+      />
+
+      {/* Modal: Directorio Interno de Personas / Clientes */}
+      <AdminCustomersModal
+        isOpen={isCustomersModalOpen}
+        onClose={() => setIsCustomersModalOpen(false)}
+        customers={customers}
+        onCustomersUpdated={loadCustomers}
       />
 
       {/* Modal: Exportar Comprados (PDF / Imagen en una sola vista) */}
@@ -820,53 +925,51 @@ export const AdminPanel = ({
         tickets={tickets}
       />
 
-      {/* Confirmation Modal: Reset Raffle */}
-      {showResetConfirm && (
-        <div style={{
-          position: 'fixed',
-          top: 0,
-          left: 0,
-          right: 0,
-          bottom: 0,
-          background: 'rgba(0,0,0,0.8)',
-          zIndex: 300,
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          padding: 16,
-        }}>
-          <div className="glass-panel" style={{ maxWidth: 440, width: '100%', padding: '24px', background: '#111726', textAlign: 'center' }}>
-            <AlertTriangle size={48} color="#f97316" style={{ margin: '0 auto 16px' }} />
-            <h3 style={{ color: '#fff', fontSize: '1.25rem', marginBottom: 10 }}>
-              ¿Reiniciar todos los números?
-            </h3>
-            <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem', marginBottom: 20 }}>
+      {/* Modal de Confirmación Unificado (Eliminar Rifa, Reiniciar Rifa, Liberar Boleto) */}
+      <ConfirmModal
+        isOpen={Boolean(confirmModal)}
+        onClose={closeConfirmModal}
+        onConfirm={handleConfirmAction}
+        loading={confirmLoading}
+        error={confirmError}
+        variant={confirmModal?.type === 'reset' ? 'warning' : 'danger'}
+        title={
+          confirmModal?.type === 'delete'
+            ? '¿Eliminar rifa permanentemente?'
+            : confirmModal?.type === 'reset'
+            ? '¿Reiniciar todos los números?'
+            : `¿Liberar el boleto #${confirmModal?.ticket?.number}?`
+        }
+        description={
+          confirmModal?.type === 'delete' ? (
+            <>
+              Esta acción eliminará permanentemente la rifa <strong>{selectedRaffle.title}</strong> junto con todos sus boletos y compradores registrados.
+            </>
+          ) : confirmModal?.type === 'reset' ? (
+            <>
               Esta acción liberará TODOS los boletos de <strong>{selectedRaffle.title}</strong>, borrando los compradores y ventas registradas, dejándolos disponibles de nuevo.
-            </p>
-
-            <div style={{ display: 'flex', gap: 12 }}>
-              <button
-                type="button"
-                onClick={() => setShowResetConfirm(false)}
-                className="btn btn-secondary"
-                style={{ flex: 1, padding: '10px' }}
-                disabled={isResetting}
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                onClick={handleResetRaffle}
-                className="btn btn-primary"
-                style={{ flex: 1, padding: '10px', background: '#ea580c' }}
-                disabled={isResetting}
-              >
-                {isResetting ? 'Reiniciando...' : 'Sí, Reiniciar'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+            </>
+          ) : (
+            <>
+              Se borrarán los datos de comprador asignados al número <strong>#{confirmModal?.ticket?.number}</strong> y quedará disponible para la venta.
+            </>
+          )
+        }
+        confirmText={
+          confirmModal?.type === 'delete'
+            ? 'Sí, Eliminar Rifa'
+            : confirmModal?.type === 'reset'
+            ? 'Sí, Reiniciar'
+            : 'Sí, Liberar Boleto'
+        }
+        loadingText={
+          confirmModal?.type === 'delete'
+            ? 'Eliminando...'
+            : confirmModal?.type === 'reset'
+            ? 'Reiniciando...'
+            : 'Liberando...'
+        }
+      />
 
     </div>
   );

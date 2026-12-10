@@ -99,4 +99,44 @@ export const api = {
     if (!res.ok) throw new Error(data.message || 'Error en actualización masiva');
     return data;
   },
+
+  // Personas / Clientes Frecuentes (uso interno administrador)
+  async getCustomers(search = '') {
+    const qs = search ? `?search=${encodeURIComponent(search)}` : '';
+    const res = await fetch(`${API_BASE}/customers${qs}`);
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.message || 'Error al cargar personas registradas');
+    return data.data;
+  },
+
+  async createCustomer(customerData) {
+    const res = await fetch(`${API_BASE}/customers`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(customerData),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.message || 'Error al guardar persona');
+    return data;
+  },
+
+  async updateCustomer(id, customerData) {
+    const res = await fetch(`${API_BASE}/customers/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(customerData),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.message || 'Error al actualizar persona');
+    return data;
+  },
+
+  async deleteCustomer(id) {
+    const res = await fetch(`${API_BASE}/customers/${id}`, {
+      method: 'DELETE',
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.message || 'Error al eliminar persona');
+    return data;
+  },
 };

@@ -17,6 +17,7 @@ export const AdminAssignModal = ({
   onClose,
   raffle,
   initialNumbers = [],
+  customers = [],
   onSuccess,
 }) => {
   const [numbersInput, setNumbersInput] = useState('');
@@ -239,6 +240,7 @@ export const AdminAssignModal = ({
           <AdminBuyerListEditor
             buyers={buyers}
             onChange={setBuyers}
+            customers={customers}
             required={true}
             disabled={loading}
             totalAmount={parsedNumbers.length > 0 ? totalPrice : null}

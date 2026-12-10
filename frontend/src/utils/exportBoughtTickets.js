@@ -61,7 +61,16 @@ export function getExportableBoughtTickets(tickets = [], filterMode = 'bought') 
 }
 
 /**
- * Genera un canvas de alta resolución con TODOS los números comprados en una sola vista.
+ * Filtra los boletos disponibles y los ordena numéricamente.
+ */
+export function getAvailableTickets(tickets = []) {
+  return [...tickets]
+    .filter((t) => t.status === 'available')
+    .sort((a, b) => Number(a.number) - Number(b.number));
+}
+
+/**
+ * Genera un canvas de alta resolución con TODOS los números vendidos y disponibles en una sola vista.
  */
 export function renderBoughtTicketsCanvas({
   raffle,
@@ -70,10 +79,11 @@ export function renderBoughtTicketsCanvas({
   includeBuyers = true,
 }) {
   const boughtTickets = getExportableBoughtTickets(tickets, filterMode);
+  const availableTickets = getAvailableTickets(tickets);
   const totalNumbers = tickets.length || raffle?.total_numbers || 100;
   const paidCount = tickets.filter((t) => t.status === 'paid').length;
   const reservedCount = tickets.filter((t) => t.status === 'reserved').length;
-  const availableCount = tickets.filter((t) => t.status === 'available').length;
+  const availableCount = availableTickets.length;
   const ticketPrice = parseFloat(raffle?.ticket_price || 0);
   const collectedAmount = (paidCount * ticketPrice).toFixed(2);
 
@@ -161,16 +171,30 @@ export function renderBoughtTicketsCanvas({
   const headerH = 158;
   const statsY = headerY + headerH + 20;
   const statsH = 88;
-  const sectionTitleY = statsY + statsH + 28;
-  const gridStartY = sectionTitleY + 34;
+  const sectionTitleY = statsY + statsH + 34;
+  const gridStartY = sectionTitleY + 28;
 
   const gridTotalH =
     rows.length === 0
-      ? 140
+      ? 110
       : rows.reduce((sum, r) => sum + r.height, 0) + gap * Math.max(0, rows.length - 1);
 
+  // Dimensiones de sección Números Disponibles
+  const availCols = 10;
+  const availGap = 10;
+  const availPillW = (innerWidth - availGap * (availCols - 1)) / availCols;
+  const availPillH = 44;
+  const availRows = Math.ceil(availableTickets.length / availCols);
+  const availSectionTitleY = gridStartY + gridTotalH + 38;
+  const availGridStartY = availSectionTitleY + 26;
+  const availGridTotalH =
+    availableTickets.length === 0
+      ? 86
+      : availRows * availPillH + availGap * Math.max(0, availRows - 1);
+
   const footerH = 64;
-  const totalHeight = gridStartY + gridTotalH + 32 + footerH + 24;
+  const footerY = availGridStartY + availGridTotalH + 30;
+  const totalHeight = footerY + footerH + 28;
 
   const canvas = document.createElement('canvas');
   canvas.width = width;
@@ -202,12 +226,12 @@ export function renderBoughtTicketsCanvas({
   ctx.stroke();
 
   // Etiqueta superior
-  drawRoundedRect(ctx, padX + 24, headerY + 22, 340, 28, 999);
+  drawRoundedRect(ctx, padX + 24, headerY + 22, 390, 28, 999);
   ctx.fillStyle = 'rgba(16, 185, 129, 0.18)';
   ctx.fill();
   ctx.fillStyle = '#34d399';
   ctx.font = '700 13px "Inter", "Segoe UI", sans-serif';
-  ctx.fillText('REPORTE OFICIAL • NÚMEROS COMPRADOS', padX + 42, headerY + 41);
+  ctx.fillText('REPORTE OFICIAL • VENDIDOS Y DISPONIBLES', padX + 42, headerY + 41);
 
   // Fecha generación (derecha)
   const generatedAt = new Date().toLocaleString('es-ES', {
@@ -291,27 +315,29 @@ export function renderBoughtTicketsCanvas({
     ctx.fillText(st.value, sx + 18, statsY + 66);
   });
 
-  // Título de sección de números
+  // Título de sección de números vendidos
   ctx.fillStyle = '#ffffff';
   ctx.font = '700 20px "Outfit", "Segoe UI", sans-serif';
   const sectionLabel =
     filterMode === 'paid'
-      ? `Listado de Números Pagados (${boughtTickets.length})`
-      : `Listado de Números Comprados y Apartados (${boughtTickets.length})`;
+      ? `Números Vendidos / Pagados (${boughtTickets.length})`
+      : `Números Vendidos y Apartados (${boughtTickets.length})`;
   ctx.fillText(sectionLabel, padX, sectionTitleY);
 
   // Leyenda rápida a la derecha
   ctx.textAlign = 'right';
   ctx.font = '600 14px "Inter", "Segoe UI", sans-serif';
   ctx.fillStyle = '#c084fc';
-  ctx.fillText('● Pagado', padX + innerWidth - 130, sectionTitleY);
+  ctx.fillText('● Pagado', padX + innerWidth - 230, sectionTitleY);
   ctx.fillStyle = '#fb923c';
-  ctx.fillText('● Apartado', padX + innerWidth, sectionTitleY);
+  ctx.fillText('● Apartado', padX + innerWidth - 118, sectionTitleY);
+  ctx.fillStyle = '#34d399';
+  ctx.fillText('● Disponible', padX + innerWidth, sectionTitleY);
   ctx.textAlign = 'left';
 
-  // Grid de boletos comprados
+  // Grid de boletos vendidos
   if (rows.length === 0) {
-    drawRoundedRect(ctx, padX, gridStartY, innerWidth, 120, 16);
+    drawRoundedRect(ctx, padX, gridStartY, innerWidth, 110, 16);
     ctx.fillStyle = 'rgba(255, 255, 255, 0.03)';
     ctx.fill();
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
@@ -320,7 +346,7 @@ export function renderBoughtTicketsCanvas({
     ctx.textAlign = 'center';
     ctx.fillStyle = '#94a3b8';
     ctx.font = '600 18px "Inter", "Segoe UI", sans-serif';
-    ctx.fillText('No hay números comprados registrados con el filtro actual.', width / 2, gridStartY + 66);
+    ctx.fillText('Aún no hay números vendidos registrados con el filtro actual.', width / 2, gridStartY + 62);
     ctx.textAlign = 'left';
   } else {
     let cursorY = gridStartY;
@@ -396,8 +422,47 @@ export function renderBoughtTicketsCanvas({
     });
   }
 
+  // Sección de Números Disponibles
+  ctx.fillStyle = '#34d399';
+  ctx.font = '700 20px "Outfit", "Segoe UI", sans-serif';
+  ctx.fillText(`Números Disponibles para la Venta (${availableTickets.length})`, padX, availSectionTitleY);
+
+  if (availableTickets.length === 0) {
+    drawRoundedRect(ctx, padX, availGridStartY, innerWidth, 86, 14);
+    ctx.fillStyle = 'rgba(16, 185, 129, 0.08)';
+    ctx.fill();
+    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = 'rgba(16, 185, 129, 0.35)';
+    ctx.stroke();
+
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#6ee7b7';
+    ctx.font = '600 17px "Inter", "Segoe UI", sans-serif';
+    ctx.fillText('¡Todos los números de esta rifa ya están vendidos o reservados!', width / 2, availGridStartY + 50);
+    ctx.textAlign = 'left';
+  } else {
+    availableTickets.forEach((ticket, idx) => {
+      const col = idx % availCols;
+      const row = Math.floor(idx / availCols);
+      const px = padX + col * (availPillW + availGap);
+      const py = availGridStartY + row * (availPillH + availGap);
+
+      drawRoundedRect(ctx, px, py, availPillW, availPillH, 10);
+      ctx.fillStyle = 'rgba(16, 185, 129, 0.13)';
+      ctx.fill();
+      ctx.lineWidth = 1.4;
+      ctx.strokeStyle = 'rgba(16, 185, 129, 0.48)';
+      ctx.stroke();
+
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#6ee7b7';
+      ctx.font = '800 19px monospace';
+      ctx.fillText(`#${ticket.number}`, px + availPillW / 2, py + 29);
+      ctx.textAlign = 'left';
+    });
+  }
+
   // Pie de página consolidado
-  const footerY = gridStartY + gridTotalH + 28;
   drawRoundedRect(ctx, padX, footerY, innerWidth, footerH, 12);
   ctx.fillStyle = 'rgba(255, 255, 255, 0.04)';
   ctx.fill();
@@ -407,7 +472,7 @@ export function renderBoughtTicketsCanvas({
   ctx.fillStyle = '#94a3b8';
   ctx.font = '500 14px "Inter", "Segoe UI", sans-serif';
   ctx.fillText(
-    'RifaMaster • Reporte consolidado de números comprados en una sola vista',
+    'RifaMaster • Reporte consolidado de números vendidos y disponibles en una sola vista',
     padX + 20,
     footerY + 37
   );

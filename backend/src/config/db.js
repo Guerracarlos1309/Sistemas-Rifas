@@ -32,6 +32,17 @@ export const testDatabaseConnection = async () => {
         ALTER TABLE tickets ADD COLUMN IF NOT EXISTS buyers JSONB DEFAULT '[]'::jsonb;
         ALTER TABLE tickets ALTER COLUMN buyer_name TYPE TEXT;
         ALTER TABLE tickets ALTER COLUMN buyer_phone TYPE TEXT;
+        CREATE TABLE IF NOT EXISTS customers (
+          id SERIAL PRIMARY KEY,
+          full_name VARCHAR(255) NOT NULL,
+          phone VARCHAR(50),
+          email VARCHAR(255),
+          notes TEXT,
+          created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+          updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE INDEX IF NOT EXISTS idx_customers_name ON customers(LOWER(full_name));
+        CREATE INDEX IF NOT EXISTS idx_customers_phone ON customers(phone);
       `);
     } catch (migrationErr) {
       // Si la tabla aún no existe, se ignora hasta ejecutar initDb

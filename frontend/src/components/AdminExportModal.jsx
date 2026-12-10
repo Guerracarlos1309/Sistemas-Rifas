@@ -12,6 +12,7 @@ import {
   renderBoughtTicketsCanvas,
   canvasToSinglePagePdfBlob,
   getExportableBoughtTickets,
+  getAvailableTickets,
   buildSafeFileName,
 } from '../utils/exportBoughtTickets';
 
@@ -34,6 +35,7 @@ export const AdminExportModal = ({ isOpen, onClose, raffle, tickets = [] }) => {
   const canvasRef = useRef(null);
 
   const boughtTickets = getExportableBoughtTickets(tickets, filterMode);
+  const availableTickets = getAvailableTickets(tickets);
   const totalBoughtCount = tickets.filter((t) => t.status === 'paid' || t.status === 'reserved').length;
   const paidCount = tickets.filter((t) => t.status === 'paid').length;
 
@@ -57,7 +59,7 @@ export const AdminExportModal = ({ isOpen, onClose, raffle, tickets = [] }) => {
       renderBoughtTicketsCanvas({ raffle, tickets, filterMode, includeBuyers });
     canvas.toBlob((blob) => {
       if (!blob) return;
-      const filename = buildSafeFileName(raffle.title, 'numeros-comprados', 'png');
+      const filename = buildSafeFileName(raffle.title, 'numeros-vendidos-y-disponibles', 'png');
       triggerBlobDownload(blob, filename);
       setDownloadedNotice('Imagen PNG descargada correctamente.');
       setTimeout(() => setDownloadedNotice(''), 3000);
@@ -69,7 +71,7 @@ export const AdminExportModal = ({ isOpen, onClose, raffle, tickets = [] }) => {
       canvasRef.current ||
       renderBoughtTicketsCanvas({ raffle, tickets, filterMode, includeBuyers });
     const pdfBlob = canvasToSinglePagePdfBlob(canvas);
-    const filename = buildSafeFileName(raffle.title, 'numeros-comprados', 'pdf');
+    const filename = buildSafeFileName(raffle.title, 'numeros-vendidos-y-disponibles', 'pdf');
     triggerBlobDownload(pdfBlob, filename);
     setDownloadedNotice('PDF de una sola página descargado correctamente.');
     setTimeout(() => setDownloadedNotice(''), 3000);
@@ -135,10 +137,10 @@ export const AdminExportModal = ({ isOpen, onClose, raffle, tickets = [] }) => {
             </div>
             <div>
               <h2 style={{ fontSize: '1.22rem', color: '#fff', margin: 0 }}>
-                Exportar Números Comprados (Vista Única)
+                Exportar Números Vendidos y Disponibles (Vista Única)
               </h2>
               <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: '2px 0 0' }}>
-                Visualiza todos los números comprados en una sola hoja y descárgalos en PDF o Imagen.
+                Visualiza en una sola hoja los números vendidos y los disponibles, y descárgalos en PDF o Imagen.
               </p>
             </div>
           </div>
@@ -248,7 +250,7 @@ export const AdminExportModal = ({ isOpen, onClose, raffle, tickets = [] }) => {
           >
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
               <Eye size={14} color="#38bdf8" />
-              Vista previa exacta (1 sola imagen / 1 sola página PDF) • {boughtTickets.length} número(s)
+              Vista previa exacta (1 sola imagen / 1 sola página PDF) • {boughtTickets.length} vendido(s) y {availableTickets.length} disponible(s)
             </span>
             {downloadedNotice && (
               <span style={{ color: '#34d399', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
@@ -296,7 +298,7 @@ export const AdminExportModal = ({ isOpen, onClose, raffle, tickets = [] }) => {
             <button
               type="button"
               onClick={handleDownloadImage}
-              disabled={boughtTickets.length === 0}
+              disabled={tickets.length === 0}
               className="btn btn-primary"
               style={{ padding: '10px 18px', fontSize: '0.9rem' }}
             >
@@ -307,7 +309,7 @@ export const AdminExportModal = ({ isOpen, onClose, raffle, tickets = [] }) => {
             <button
               type="button"
               onClick={handleDownloadPdf}
-              disabled={boughtTickets.length === 0}
+              disabled={tickets.length === 0}
               className="btn btn-gold"
               style={{ padding: '10px 18px', fontSize: '0.9rem' }}
             >

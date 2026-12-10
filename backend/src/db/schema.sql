@@ -35,10 +35,23 @@ CREATE TABLE IF NOT EXISTS tickets (
     CONSTRAINT unique_raffle_number UNIQUE (raffle_id, number)
 );
 
--- 3. Índices para optimizar consultas de números y estado
+-- 2b. Tabla de Personas / Clientes Frecuentes (uso interno administrador)
+CREATE TABLE IF NOT EXISTS customers (
+    id SERIAL PRIMARY KEY,
+    full_name VARCHAR(255) NOT NULL,
+    phone VARCHAR(50),
+    email VARCHAR(255),
+    notes TEXT,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+-- 3. Índices para optimizar consultas de números, estado y personas
 CREATE INDEX IF NOT EXISTS idx_tickets_raffle ON tickets(raffle_id);
 CREATE INDEX IF NOT EXISTS idx_tickets_status ON tickets(raffle_id, status);
 CREATE INDEX IF NOT EXISTS idx_tickets_number ON tickets(raffle_id, number);
+CREATE INDEX IF NOT EXISTS idx_customers_name ON customers(LOWER(full_name));
+CREATE INDEX IF NOT EXISTS idx_customers_phone ON customers(phone);
 
 -- 4. Datos iniciales de demostración (Opcional)
 INSERT INTO raffles (id, title, description, prize, ticket_price, total_numbers, draw_date, image_url, status, admin_whatsapp)
@@ -54,3 +67,16 @@ VALUES (
     'active',
     '573001234567'
 ) ON CONFLICT (id) DO NOTHING;
+
+-- 5. Generar boletos 00-99 para la rifa inicial (si aún no existen)
+INSERT INTO tickets (raffle_id, number, status)
+SELECT 1, LPAD(i::text, 2, '0'), 'available'
+FROM generate_series(0, 99) AS i
+ON CONFLICT (raffle_id, number) DO NOTHING;
+
+-- 6. Sincronizar secuencia de IDs de raffles
+SELECT setval(
+    pg_get_serial_sequence('raffles', 'id'),
+    COALESCE((SELECT MAX(id) FROM raffles), 1),
+    true
+);

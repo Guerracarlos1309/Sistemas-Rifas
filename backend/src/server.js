@@ -4,6 +4,7 @@ import dotenv from 'dotenv';
 import { testDatabaseConnection } from './config/db.js';
 import raffleRoutes from './routes/raffleRoutes.js';
 import ticketRoutes from './routes/ticketRoutes.js';
+import customerRoutes from './routes/customerRoutes.js';
 
 dotenv.config();
 
@@ -23,6 +24,7 @@ app.use((req, res, next) => {
 // Rutas de la API
 app.use('/api/raffles', raffleRoutes);
 app.use('/api/raffles/:raffleId/tickets', ticketRoutes);
+app.use('/api/customers', customerRoutes);
 
 // Endpoint de estado y salud
 app.get('/api/health', (req, res) => {

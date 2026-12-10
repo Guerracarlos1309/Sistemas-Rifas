@@ -110,6 +110,36 @@ let inMemoryTickets = {
   2: generateInitialTickets(2, 100),
 };
 
+let inMemoryCustomers = [
+  {
+    id: 1,
+    full_name: 'Carlos Gómez',
+    phone: '573110002233',
+    email: null,
+    notes: null,
+    created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
+  },
+  {
+    id: 2,
+    full_name: 'María Rodríguez',
+    phone: '573110002233',
+    email: null,
+    notes: null,
+    created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
+  },
+  {
+    id: 3,
+    full_name: 'Juan Pérez',
+    phone: '573229998877',
+    email: null,
+    notes: null,
+    created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
+  },
+];
+
 export const store = {
   // ------------------- RIFAS -------------------
   async getRaffles() {
@@ -359,6 +389,9 @@ export const store = {
         params.push(numId, number);
 
         const res = await query(updateSql, params);
+        if (status !== 'available' && normalized?.buyers?.length > 0) {
+          await this.syncCustomersFromBuyers(normalized.buyers);
+        }
         return res.rows[0];
       } catch (err) {
         console.error('Error al actualizar boleto en PostgreSQL:', err.message);
@@ -385,6 +418,9 @@ export const store = {
         ticket.buyer_name = normalized.buyer_name;
         ticket.buyer_phone = normalized.buyer_phone;
         ticket.buyers = normalized.buyers;
+        if (normalized.buyers.length > 0) {
+          await this.syncCustomersFromBuyers(normalized.buyers);
+        }
       }
       if (extraData.buyer_email !== undefined) ticket.buyer_email = extraData.buyer_email;
       if (extraData.notes !== undefined) ticket.notes = extraData.notes;
@@ -402,34 +438,34 @@ export const store = {
     const normalized = normalizeBuyerPayload({ buyers, buyer_name, buyer_phone });
 
     if (isDatabaseConnected) {
-      try {
-        const updateQuery = `
-          UPDATE tickets 
-          SET status = $1, 
-              buyer_name = $2, 
-              buyer_phone = $3, 
-              buyer_email = $4, 
-              buyers = $5::jsonb,
-              notes = $6, 
-              reserved_at = CASE WHEN $1 = 'available' THEN NULL ELSE COALESCE(reserved_at, NOW()) END,
-              updated_at = NOW()
-          WHERE raffle_id = $7 AND number = ANY($8::text[])
-          RETURNING *
-        `;
-        const res = await query(updateQuery, [
-          finalStatus,
-          finalStatus === 'available' ? null : normalized.buyer_name,
-          finalStatus === 'available' ? null : normalized.buyer_phone,
-          finalStatus === 'available' ? null : (buyer_email || null),
-          finalStatus === 'available' ? '[]' : JSON.stringify(normalized.buyers),
-          finalStatus === 'available' ? null : (notes || null),
-          numId,
-          numbers
-        ]);
-        return res.rows;
-      } catch (err) {
-        console.error('Error al asignar boletos en PostgreSQL:', err.message);
+      const reservedAtSql = finalStatus === 'available' ? 'NULL' : 'COALESCE(reserved_at, NOW())';
+      const updateQuery = `
+        UPDATE tickets 
+        SET status = $1, 
+            buyer_name = $2, 
+            buyer_phone = $3, 
+            buyer_email = $4, 
+            buyers = $5::jsonb,
+            notes = $6, 
+            reserved_at = ${reservedAtSql},
+            updated_at = NOW()
+        WHERE raffle_id = $7 AND number = ANY($8::text[])
+        RETURNING *
+      `;
+      const res = await query(updateQuery, [
+        finalStatus,
+        finalStatus === 'available' ? null : normalized.buyer_name,
+        finalStatus === 'available' ? null : normalized.buyer_phone,
+        finalStatus === 'available' ? null : (buyer_email || null),
+        finalStatus === 'available' ? '[]' : JSON.stringify(normalized.buyers),
+        finalStatus === 'available' ? null : (notes || null),
+        numId,
+        numbers
+      ]);
+      if (finalStatus !== 'available' && normalized.buyers.length > 0) {
+        await this.syncCustomersFromBuyers(normalized.buyers);
       }
+      return res.rows;
     }
 
     // Memoria
@@ -456,6 +492,9 @@ export const store = {
         updated.push({ ...t });
       }
     });
+    if (finalStatus !== 'available' && normalized.buyers.length > 0) {
+      await this.syncCustomersFromBuyers(normalized.buyers);
+    }
     return updated;
   },
 
@@ -547,5 +586,220 @@ export const store = {
     });
 
     return { success: true, message: `Todos los números de la rifa #${numId} han sido liberados y están disponibles.` };
+  },
+
+  // ------------------- PERSONAS / CLIENTES FRECUENTES (ADMIN) -------------------
+  async getCustomers(search = '') {
+    const term = String(search || '').trim();
+
+    if (isDatabaseConnected) {
+      try {
+        if (term) {
+          const like = `%${term}%`;
+          const res = await query(
+            `SELECT * FROM customers
+             WHERE full_name ILIKE $1 OR COALESCE(phone, '') ILIKE $1
+             ORDER BY LOWER(full_name) ASC`,
+            [like]
+          );
+          return res.rows;
+        }
+        const res = await query('SELECT * FROM customers ORDER BY LOWER(full_name) ASC');
+        return res.rows;
+      } catch (err) {
+        console.error('Error al obtener personas de PostgreSQL:', err.message);
+      }
+    }
+
+    const lower = term.toLowerCase();
+    return [...inMemoryCustomers]
+      .filter(c => {
+        if (!lower) return true;
+        return (
+          c.full_name.toLowerCase().includes(lower) ||
+          (c.phone && c.phone.toLowerCase().includes(lower))
+        );
+      })
+      .sort((a, b) => a.full_name.localeCompare(b.full_name, 'es'));
+  },
+
+  async createCustomer({ full_name, phone, email, notes }) {
+    const cleanName = String(full_name || '').trim();
+    const cleanPhone = phone ? String(phone).trim() : null;
+    const cleanEmail = email ? String(email).trim() : null;
+    const cleanNotes = notes ? String(notes).trim() : null;
+
+    if (!cleanName) {
+      throw new Error('El nombre completo de la persona es obligatorio.');
+    }
+
+    if (isDatabaseConnected) {
+      try {
+        const dupCheck = await query(
+          `SELECT id FROM customers
+           WHERE LOWER(full_name) = LOWER($1) AND COALESCE(phone, '') = COALESCE($2, '')`,
+          [cleanName, cleanPhone || '']
+        );
+        if (dupCheck.rowCount > 0) {
+          throw new Error('Ya existe una persona registrada con ese nombre y teléfono.');
+        }
+
+        const res = await query(
+          `INSERT INTO customers (full_name, phone, email, notes)
+           VALUES ($1, $2, $3, $4)
+           RETURNING *`,
+          [cleanName, cleanPhone, cleanEmail, cleanNotes]
+        );
+        return res.rows[0];
+      } catch (err) {
+        if (err.message.includes('Ya existe')) throw err;
+        console.error('Error al crear persona en PostgreSQL:', err.message);
+      }
+    }
+
+    const exists = inMemoryCustomers.some(
+      c => c.full_name.toLowerCase() === cleanName.toLowerCase() && (c.phone || '') === (cleanPhone || '')
+    );
+    if (exists) {
+      throw new Error('Ya existe una persona registrada con ese nombre y teléfono.');
+    }
+
+    const newId = inMemoryCustomers.length > 0 ? Math.max(...inMemoryCustomers.map(c => c.id)) + 1 : 1;
+    const newCustomer = {
+      id: newId,
+      full_name: cleanName,
+      phone: cleanPhone,
+      email: cleanEmail,
+      notes: cleanNotes,
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    };
+    inMemoryCustomers.push(newCustomer);
+    return newCustomer;
+  },
+
+  async updateCustomer(id, { full_name, phone, email, notes }) {
+    const numId = parseInt(id, 10);
+    const cleanName = String(full_name || '').trim();
+    const cleanPhone = phone !== undefined ? (String(phone || '').trim() || null) : undefined;
+    const cleanEmail = email !== undefined ? (String(email || '').trim() || null) : undefined;
+    const cleanNotes = notes !== undefined ? (String(notes || '').trim() || null) : undefined;
+
+    if (!cleanName) {
+      throw new Error('El nombre completo de la persona es obligatorio.');
+    }
+
+    if (isDatabaseConnected) {
+      try {
+        const res = await query(
+          `UPDATE customers
+           SET full_name = $1,
+               phone = CASE WHEN $2::boolean THEN $3 ELSE phone END,
+               email = CASE WHEN $4::boolean THEN $5 ELSE email END,
+               notes = CASE WHEN $6::boolean THEN $7 ELSE notes END,
+               updated_at = NOW()
+           WHERE id = $8
+           RETURNING *`,
+          [
+            cleanName,
+            cleanPhone !== undefined,
+            cleanPhone ?? null,
+            cleanEmail !== undefined,
+            cleanEmail ?? null,
+            cleanNotes !== undefined,
+            cleanNotes ?? null,
+            numId,
+          ]
+        );
+        if (res.rowCount === 0) throw new Error('Persona no encontrada.');
+        return res.rows[0];
+      } catch (err) {
+        if (err.message === 'Persona no encontrada.') throw err;
+        console.error('Error al actualizar persona en PostgreSQL:', err.message);
+      }
+    }
+
+    const customer = inMemoryCustomers.find(c => c.id === numId);
+    if (!customer) throw new Error('Persona no encontrada.');
+
+    customer.full_name = cleanName;
+    if (cleanPhone !== undefined) customer.phone = cleanPhone;
+    if (cleanEmail !== undefined) customer.email = cleanEmail;
+    if (cleanNotes !== undefined) customer.notes = cleanNotes;
+    customer.updated_at = new Date().toISOString();
+    return { ...customer };
+  },
+
+  async deleteCustomer(id) {
+    const numId = parseInt(id, 10);
+
+    if (isDatabaseConnected) {
+      try {
+        const res = await query('DELETE FROM customers WHERE id = $1 RETURNING id', [numId]);
+        if (res.rowCount === 0) throw new Error('Persona no encontrada.');
+        return true;
+      } catch (err) {
+        if (err.message === 'Persona no encontrada.') throw err;
+        console.error('Error al eliminar persona en PostgreSQL:', err.message);
+      }
+    }
+
+    const beforeLen = inMemoryCustomers.length;
+    inMemoryCustomers = inMemoryCustomers.filter(c => c.id !== numId);
+    if (inMemoryCustomers.length === beforeLen) throw new Error('Persona no encontrada.');
+    return true;
+  },
+
+  // Guarda automáticamente compradores nuevos en el directorio interno del administrador
+  async syncCustomersFromBuyers(buyers = []) {
+    if (!Array.isArray(buyers) || buyers.length === 0) return;
+
+    for (const b of buyers) {
+      const cleanName = String(b?.name || '').trim();
+      const cleanPhone = b?.phone ? String(b.phone).trim() : null;
+      if (!cleanName) continue;
+
+      if (isDatabaseConnected) {
+        try {
+          const existing = await query(
+            `SELECT id, phone FROM customers WHERE LOWER(full_name) = LOWER($1) LIMIT 1`,
+            [cleanName]
+          );
+          if (existing.rowCount === 0) {
+            await query(
+              'INSERT INTO customers (full_name, phone) VALUES ($1, $2)',
+              [cleanName, cleanPhone]
+            );
+          } else if (cleanPhone && !existing.rows[0].phone) {
+            await query(
+              'UPDATE customers SET phone = $1, updated_at = NOW() WHERE id = $2',
+              [cleanPhone, existing.rows[0].id]
+            );
+          }
+          continue;
+        } catch (err) {
+          console.error('Error al sincronizar persona en PostgreSQL:', err.message);
+        }
+      }
+
+      const existingMem = inMemoryCustomers.find(
+        c => c.full_name.toLowerCase() === cleanName.toLowerCase()
+      );
+      if (!existingMem) {
+        const newId = inMemoryCustomers.length > 0 ? Math.max(...inMemoryCustomers.map(c => c.id)) + 1 : 1;
+        inMemoryCustomers.push({
+          id: newId,
+          full_name: cleanName,
+          phone: cleanPhone,
+          email: null,
+          notes: null,
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        });
+      } else if (cleanPhone && !existingMem.phone) {
+        existingMem.phone = cleanPhone;
+        existingMem.updated_at = new Date().toISOString();
+      }
+    }
   }
 };
