@@ -9,7 +9,8 @@ export const Navbar = ({
   onViewChange,
   onRefresh,
   isAdminLoggedIn = false,
-  onOpenLoginModal,
+  adminUser = null,
+  onGoToAdminLogin,
   onAdminLogout,
 }) => {
   return (
@@ -92,9 +93,9 @@ export const Navbar = ({
         {/* Admin Access & View Switcher */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           {!isAdminLoggedIn ? (
-            /* Botón para entrar al modo administrador */
+            /* Botón para ir al login de la zona administrativa */
             <button
-              onClick={onOpenLoginModal}
+              onClick={onGoToAdminLogin}
               className="btn btn-secondary"
               style={{
                 fontSize: '0.85rem',
@@ -102,7 +103,7 @@ export const Navbar = ({
                 borderColor: 'rgba(245, 158, 11, 0.4)',
                 color: '#fbbf24',
               }}
-              title="Acceso exclusivo para el administrador"
+              title="Ir al login del módulo administrativo"
             >
               <Lock size={15} color="#f59e0b" />
               Acceso Administrador
@@ -110,6 +111,20 @@ export const Navbar = ({
           ) : (
             /* Controles cuando el administrador ya inició sesión */
             <>
+              {adminUser?.username && (
+                <span style={{
+                  fontSize: '0.76rem',
+                  color: '#fbbf24',
+                  background: 'rgba(245, 158, 11, 0.12)',
+                  border: '1px solid rgba(245, 158, 11, 0.25)',
+                  borderRadius: 999,
+                  padding: '4px 10px',
+                  fontWeight: 700,
+                }}>
+                  @{adminUser.username}
+                </span>
+              )}
+
               <button
                 onClick={() => onViewChange('public')}
                 className={`btn ${currentView === 'public' ? 'btn-primary' : 'btn-secondary'}`}
@@ -127,7 +142,7 @@ export const Navbar = ({
                 title="Ir al panel de gestión y asignación de números"
               >
                 <ShieldCheck size={15} />
-                Panel Admin
+                Zona Administrativa
               </button>
 
               <button

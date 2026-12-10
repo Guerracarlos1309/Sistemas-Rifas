@@ -6,14 +6,15 @@ import {
   bulkUpdateTickets,
   assignTickets,
 } from '../controllers/ticketController.js';
+import { requireAdmin } from '../middleware/authMiddleware.js';
 
 const router = express.Router({ mergeParams: true });
 
 // Rutas de boletos para una rifa específica (/api/raffles/:raffleId/...)
 router.get('/', getTickets);
 router.post('/reserve', reserveTickets);
-router.post('/assign', assignTickets);
-router.patch('/:number', updateTicketStatus);
-router.post('/bulk-update', bulkUpdateTickets);
+router.post('/assign', requireAdmin, assignTickets);
+router.patch('/:number', requireAdmin, updateTicketStatus);
+router.post('/bulk-update', requireAdmin, bulkUpdateTickets);
 
 export default router;

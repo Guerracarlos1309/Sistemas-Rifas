@@ -6,13 +6,14 @@ import {
   deleteRaffle,
   resetRaffle,
 } from '../controllers/raffleController.js';
+import { requireAdmin } from '../middleware/authMiddleware.js';
 
 const router = express.Router();
 
 router.get('/', getRaffles);
 router.get('/:id', getRaffleById);
-router.post('/', createRaffle);
-router.delete('/:id', deleteRaffle);
-router.post('/:id/reset', resetRaffle);
+router.post('/', requireAdmin, createRaffle);
+router.delete('/:id', requireAdmin, deleteRaffle);
+router.post('/:id/reset', requireAdmin, resetRaffle);
 
 export default router;

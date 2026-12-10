@@ -46,6 +46,17 @@ CREATE TABLE IF NOT EXISTS customers (
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
 
+-- 2c. Tabla de Administradores (autenticación del módulo administrativo)
+CREATE TABLE IF NOT EXISTS admins (
+    id SERIAL PRIMARY KEY,
+    username VARCHAR(100) NOT NULL UNIQUE,
+    full_name VARCHAR(255) NOT NULL DEFAULT 'Administrador',
+    password_hash TEXT NOT NULL,
+    role VARCHAR(50) NOT NULL DEFAULT 'admin',
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
 -- 3. Índices para optimizar consultas de números, estado y personas
 CREATE INDEX IF NOT EXISTS idx_tickets_raffle ON tickets(raffle_id);
 CREATE INDEX IF NOT EXISTS idx_tickets_status ON tickets(raffle_id, status);

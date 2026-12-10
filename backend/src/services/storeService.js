@@ -1,4 +1,5 @@
 import { pool, isDatabaseConnected, query } from '../config/db.js';
+import { hashPassword, verifyPassword } from './authService.js';
 
 /**
  * Almacén en memoria inicial (Fallback si PostgreSQL aún no está configurado)
@@ -137,6 +138,17 @@ let inMemoryCustomers = [
     notes: null,
     created_at: new Date().toISOString(),
     updated_at: new Date().toISOString(),
+  },
+];
+
+let inMemoryAdmins = [
+  {
+    id: 1,
+    username: 'admin',
+    full_name: 'Administrador Principal',
+    password_hash: hashPassword(process.env.ADMIN_SECRET_KEY || 'admin12345'),
+    role: 'admin',
+    created_at: new Date().toISOString(),
   },
 ];
 
@@ -801,5 +813,64 @@ export const store = {
         existingMem.updated_at = new Date().toISOString();
       }
     }
+  },
+
+  // ------------------- AUTENTICACIÓN DE ADMINISTRADOR -------------------
+  async ensureDefaultAdmin() {
+    const defaultUsername = process.env.ADMIN_USERNAME || 'admin';
+    const defaultPassword = process.env.ADMIN_SECRET_KEY || 'admin12345';
+
+    if (isDatabaseConnected) {
+      try {
+        const existing = await query('SELECT id FROM admins WHERE LOWER(username) = LOWER($1)', [defaultUsername]);
+        if (existing.rowCount === 0) {
+          await query(
+            'INSERT INTO admins (username, full_name, password_hash, role) VALUES ($1, $2, $3, $4)',
+            [defaultUsername, 'Administrador Principal', hashPassword(defaultPassword), 'admin']
+          );
+          console.log(`✅ [Auth] Usuario administrador inicial "${defaultUsername}" creado en PostgreSQL.`);
+        }
+      } catch (err) {
+        console.error('Error al inicializar administrador en PostgreSQL:', err.message);
+      }
+    }
+  },
+
+  async authenticateAdmin(username, password) {
+    const cleanUser = String(username || '').trim().toLowerCase();
+    const cleanPass = String(password || '');
+    if (!cleanUser || !cleanPass) return null;
+
+    if (isDatabaseConnected) {
+      try {
+        await this.ensureDefaultAdmin();
+        const res = await query(
+          'SELECT id, username, full_name, password_hash, role FROM admins WHERE LOWER(username) = $1 LIMIT 1',
+          [cleanUser]
+        );
+        if (res.rowCount > 0) {
+          const admin = res.rows[0];
+          if (!verifyPassword(cleanPass, admin.password_hash)) return null;
+          return {
+            id: admin.id,
+            username: admin.username,
+            full_name: admin.full_name,
+            role: admin.role,
+          };
+        }
+        return null;
+      } catch (err) {
+        console.error('Error al autenticar administrador en PostgreSQL:', err.message);
+      }
+    }
+
+    const memAdmin = inMemoryAdmins.find(a => a.username.toLowerCase() === cleanUser);
+    if (!memAdmin || !verifyPassword(cleanPass, memAdmin.password_hash)) return null;
+    return {
+      id: memAdmin.id,
+      username: memAdmin.username,
+      full_name: memAdmin.full_name,
+      role: memAdmin.role,
+    };
   }
 };

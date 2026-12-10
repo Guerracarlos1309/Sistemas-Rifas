@@ -2,38 +2,89 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { Navbar } from './components/Navbar';
 import { PublicNumbersView } from './components/PublicNumbersView';
 import { AdminPanel } from './components/AdminPanel';
-import { AdminLoginModal } from './components/AdminLoginModal';
+import { AdminLoginPage } from './components/AdminLoginPage';
 import { CreateRaffleModal } from './components/CreateRaffleModal';
-import { api } from './services/api';
-import { Loader2, AlertCircle, RefreshCw, ShieldCheck } from 'lucide-react';
+import { api, getStoredAdminToken } from './services/api';
+import { Loader2, AlertCircle, RefreshCw } from 'lucide-react';
 import './App.css';
+
+function getViewFromPathname(pathname = window.location.pathname) {
+  return pathname.startsWith('/admin') ? 'admin' : 'public';
+}
 
 export function App() {
   const [raffles, setRaffles] = useState([]);
   const [selectedRaffleId, setSelectedRaffleId] = useState(null);
   const [tickets, setTickets] = useState([]);
-  const [currentView, setCurrentView] = useState('public'); // 'public' | 'admin'
-  const [isAdminLoggedIn, setIsAdminLoggedIn] = useState(() => {
-    return localStorage.getItem('rifa_admin_auth') === 'true';
-  });
-  const [isLoginModalOpen, setIsLoginModalOpen] = useState(false);
+  const [currentView, setCurrentView] = useState(() => getViewFromPathname());
+  const [adminUser, setAdminUser] = useState(null);
+  const [authChecking, setAuthChecking] = useState(() => Boolean(getStoredAdminToken()));
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
-  
+
   const [loading, setLoading] = useState(true);
-  const [ticketsLoading, setTicketsLoading] = useState(false);
   const [error, setError] = useState(null);
+
+  const isAdminLoggedIn = Boolean(adminUser);
+
+  const navigateToView = useCallback((view) => {
+    const targetPath = view === 'admin' ? '/admin' : '/';
+    if (window.location.pathname !== targetPath) {
+      window.history.pushState({}, '', targetPath);
+    }
+    setCurrentView(view);
+  }, []);
+
+  // Verificar token almacenado al iniciar
+  useEffect(() => {
+    let active = true;
+    const verify = async () => {
+      const token = getStoredAdminToken();
+      if (!token) {
+        if (active) setAuthChecking(false);
+        return;
+      }
+      const verifiedAdmin = await api.verifyAdminSession();
+      if (active) {
+        if (verifiedAdmin) {
+          setAdminUser(verifiedAdmin);
+        } else {
+          api.logoutAdmin();
+          setAdminUser(null);
+        }
+        setAuthChecking(false);
+      }
+    };
+    verify();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Sincronizar con botones Atrás/Adelante del navegador y evento 401
+  useEffect(() => {
+    const onPopState = () => {
+      setCurrentView(getViewFromPathname());
+    };
+    const onUnauthorized = () => {
+      setAdminUser(null);
+      navigateToView('admin');
+    };
+    window.addEventListener('popstate', onPopState);
+    window.addEventListener('rifa:unauthorized', onUnauthorized);
+    return () => {
+      window.removeEventListener('popstate', onPopState);
+      window.removeEventListener('rifa:unauthorized', onUnauthorized);
+    };
+  }, [navigateToView]);
 
   // Cargar boletos de la rifa seleccionada
   const fetchTickets = useCallback(async (raffleId) => {
     if (!raffleId) return;
-    setTicketsLoading(true);
     try {
       const ticketsData = await api.getTickets(raffleId);
       setTickets(ticketsData || []);
     } catch (err) {
       console.error('Error cargando boletos:', err);
-    } finally {
-      setTicketsLoading(false);
     }
   }, []);
 
@@ -46,7 +97,7 @@ export function App() {
       if (rafflesData && rafflesData.length > 0) {
         setSelectedRaffleId(prev => prev || rafflesData[0].id);
       }
-    } catch (err) {
+    } catch {
       setError(
         'No se pudo conectar con el servidor backend en http://localhost:5000. ' +
         'Asegúrate de que el backend esté ejecutándose (npm run dev dentro de /backend).'
@@ -66,35 +117,27 @@ export function App() {
     }
   }, [selectedRaffleId, fetchTickets]);
 
-  // Manejar cambio de vista (si intenta entrar a admin sin login, abrir modal)
   const handleViewChange = (view) => {
-    if (view === 'admin' && !isAdminLoggedIn) {
-      setIsLoginModalOpen(true);
-      return;
-    }
-    setCurrentView(view);
+    navigateToView(view);
   };
 
-  const handleAdminLoginSuccess = () => {
-    setIsAdminLoggedIn(true);
-    localStorage.setItem('rifa_admin_auth', 'true');
-    setCurrentView('admin');
+  const handleAdminLoginSuccess = (loggedAdmin) => {
+    setAdminUser(loggedAdmin || { username: 'admin', full_name: 'Administrador' });
+    navigateToView('admin');
   };
 
   const handleAdminLogout = () => {
-    setIsAdminLoggedIn(false);
-    localStorage.removeItem('rifa_admin_auth');
-    setCurrentView('public');
+    api.logoutAdmin();
+    setAdminUser(null);
+    navigateToView('public');
   };
 
-  // Callback cuando se crea una nueva rifa
   const handleRaffleCreated = (newRaffle) => {
     setRaffles(prev => [...prev, newRaffle]);
     setSelectedRaffleId(newRaffle.id);
     fetchTickets(newRaffle.id);
   };
 
-  // Callback cuando se elimina una rifa
   const handleRaffleDeleted = (deletedId) => {
     const remaining = raffles.filter(r => r.id !== deletedId);
     setRaffles(remaining);
@@ -124,7 +167,8 @@ export function App() {
           if (selectedRaffleId) fetchTickets(selectedRaffleId);
         }}
         isAdminLoggedIn={isAdminLoggedIn}
-        onOpenLoginModal={() => setIsLoginModalOpen(true)}
+        adminUser={adminUser}
+        onGoToAdminLogin={() => navigateToView('admin')}
         onAdminLogout={handleAdminLogout}
       />
 
@@ -160,14 +204,14 @@ export function App() {
         )}
 
         {/* Loading Spinner */}
-        {loading ? (
+        {loading || (currentView === 'admin' && authChecking) ? (
           <div style={{ textAlign: 'center', padding: '100px 20px' }}>
             <Loader2 size={40} className="animate-spin" color="#10b981" style={{ margin: '0 auto 16px' }} />
             <p style={{ color: 'var(--text-muted)', fontSize: '1rem' }}>Cargando sistema de rifas...</p>
           </div>
         ) : (
           <>
-            {/* VISTA 1: Panel Público (Consulta transparente de números y compradores) */}
+            {/* VISTA 1: Panel Público */}
             {currentView === 'public' && (
               <PublicNumbersView
                 raffle={selectedRaffle}
@@ -175,7 +219,7 @@ export function App() {
               />
             )}
 
-            {/* VISTA 2: Panel de Administración */}
+            {/* VISTA 2: Módulo de Login y Zona Administrativa (/admin) */}
             {currentView === 'admin' && (
               isAdminLoggedIn ? (
                 <AdminPanel
@@ -192,18 +236,10 @@ export function App() {
                   onOpenCreateModal={() => setIsCreateModalOpen(true)}
                 />
               ) : (
-                <div className="glass-panel" style={{ padding: '60px 20px', textAlign: 'center', maxWidth: 500, margin: '40px auto' }}>
-                  <ShieldCheck size={48} color="#f59e0b" style={{ margin: '0 auto 16px' }} />
-                  <h3 style={{ color: '#fff', fontSize: '1.3rem', marginBottom: 8 }}>
-                    Área Administrativa Protegida
-                  </h3>
-                  <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem', marginBottom: 20 }}>
-                    Inicia sesión como administrador para registrar compradores y gestionar la rifa.
-                  </p>
-                  <button onClick={() => setIsLoginModalOpen(true)} className="btn btn-gold">
-                    Ingresar con Clave de Administrador
-                  </button>
-                </div>
+                <AdminLoginPage
+                  onLoginSuccess={handleAdminLoginSuccess}
+                  onBackToPublic={() => navigateToView('public')}
+                />
               )
             )}
           </>
@@ -211,19 +247,14 @@ export function App() {
 
       </main>
 
-      {/* Modal de Login de Administrador */}
-      <AdminLoginModal
-        isOpen={isLoginModalOpen}
-        onClose={() => setIsLoginModalOpen(false)}
-        onLoginSuccess={handleAdminLoginSuccess}
-      />
-
       {/* Modal para Crear Nueva Rifa */}
-      <CreateRaffleModal
-        isOpen={isCreateModalOpen}
-        onClose={() => setIsCreateModalOpen(false)}
-        onRaffleCreated={handleRaffleCreated}
-      />
+      {isAdminLoggedIn && (
+        <CreateRaffleModal
+          isOpen={isCreateModalOpen}
+          onClose={() => setIsCreateModalOpen(false)}
+          onRaffleCreated={handleRaffleCreated}
+        />
+      )}
 
       {/* Footer */}
       <footer style={{

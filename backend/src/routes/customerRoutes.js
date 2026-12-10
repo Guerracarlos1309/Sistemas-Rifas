@@ -5,8 +5,11 @@ import {
   updateCustomer,
   deleteCustomer,
 } from '../controllers/customerController.js';
+import { requireAdmin } from '../middleware/authMiddleware.js';
 
 const router = express.Router();
+
+router.use(requireAdmin);
 
 router.get('/', getCustomers);
 router.post('/', createCustomer);

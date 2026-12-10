@@ -5,14 +5,12 @@ import {
   Image as ImageIcon,
   FileText,
   CheckCircle2,
-  Users,
   Eye,
 } from 'lucide-react';
 import {
   renderBoughtTicketsCanvas,
   canvasToSinglePagePdfBlob,
-  getExportableBoughtTickets,
-  getAvailableTickets,
+  isTicketCrossedOut,
   buildSafeFileName,
 } from '../utils/exportBoughtTickets';
 
@@ -29,15 +27,12 @@ function triggerBlobDownload(blob, filename) {
 
 export const AdminExportModal = ({ isOpen, onClose, raffle, tickets = [] }) => {
   const [filterMode, setFilterMode] = useState('bought'); // 'bought' | 'paid'
-  const [includeBuyers, setIncludeBuyers] = useState(true);
   const [previewUrl, setPreviewUrl] = useState('');
   const [downloadedNotice, setDownloadedNotice] = useState('');
   const canvasRef = useRef(null);
 
-  const boughtTickets = getExportableBoughtTickets(tickets, filterMode);
-  const availableTickets = getAvailableTickets(tickets);
-  const totalBoughtCount = tickets.filter((t) => t.status === 'paid' || t.status === 'reserved').length;
-  const paidCount = tickets.filter((t) => t.status === 'paid').length;
+  const crossedCount = tickets.filter((t) => isTicketCrossedOut(t, filterMode)).length;
+  const availableCount = tickets.length - crossedCount;
 
   useEffect(() => {
     if (!isOpen || !raffle) return;
@@ -45,21 +40,20 @@ export const AdminExportModal = ({ isOpen, onClose, raffle, tickets = [] }) => {
       raffle,
       tickets,
       filterMode,
-      includeBuyers,
     });
     canvasRef.current = canvas;
     setPreviewUrl(canvas.toDataURL('image/png'));
-  }, [isOpen, raffle, tickets, filterMode, includeBuyers]);
+  }, [isOpen, raffle, tickets, filterMode]);
 
   if (!isOpen || !raffle) return null;
 
   const handleDownloadImage = () => {
     const canvas =
       canvasRef.current ||
-      renderBoughtTicketsCanvas({ raffle, tickets, filterMode, includeBuyers });
+      renderBoughtTicketsCanvas({ raffle, tickets, filterMode });
     canvas.toBlob((blob) => {
       if (!blob) return;
-      const filename = buildSafeFileName(raffle.title, 'numeros-vendidos-y-disponibles', 'png');
+      const filename = buildSafeFileName(raffle.title, 'tabla-numeros', 'png');
       triggerBlobDownload(blob, filename);
       setDownloadedNotice('Imagen PNG descargada correctamente.');
       setTimeout(() => setDownloadedNotice(''), 3000);
@@ -69,9 +63,9 @@ export const AdminExportModal = ({ isOpen, onClose, raffle, tickets = [] }) => {
   const handleDownloadPdf = () => {
     const canvas =
       canvasRef.current ||
-      renderBoughtTicketsCanvas({ raffle, tickets, filterMode, includeBuyers });
+      renderBoughtTicketsCanvas({ raffle, tickets, filterMode });
     const pdfBlob = canvasToSinglePagePdfBlob(canvas);
-    const filename = buildSafeFileName(raffle.title, 'numeros-vendidos-y-disponibles', 'pdf');
+    const filename = buildSafeFileName(raffle.title, 'tabla-numeros', 'pdf');
     triggerBlobDownload(pdfBlob, filename);
     setDownloadedNotice('PDF de una sola página descargado correctamente.');
     setTimeout(() => setDownloadedNotice(''), 3000);
@@ -97,7 +91,7 @@ export const AdminExportModal = ({ isOpen, onClose, raffle, tickets = [] }) => {
       <div
         className="glass-panel"
         style={{
-          maxWidth: 920,
+          maxWidth: 880,
           width: '100%',
           maxHeight: '92vh',
           background: '#111726',
@@ -137,10 +131,10 @@ export const AdminExportModal = ({ isOpen, onClose, raffle, tickets = [] }) => {
             </div>
             <div>
               <h2 style={{ fontSize: '1.22rem', color: '#fff', margin: 0 }}>
-                Exportar Números Vendidos y Disponibles (Vista Única)
+                Tabla de Números (PDF / Imagen)
               </h2>
               <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: '2px 0 0' }}>
-                Visualiza en una sola hoja los números vendidos y los disponibles, y descárgalos en PDF o Imagen.
+                Cuadro completo con los números disponibles y los vendidos tachados con una X en una sola hoja.
               </p>
             </div>
           </div>
@@ -163,14 +157,14 @@ export const AdminExportModal = ({ isOpen, onClose, raffle, tickets = [] }) => {
         {/* Options Toolbar */}
         <div
           style={{
-            padding: '14px 24px',
+            padding: '12px 24px',
             borderBottom: '1px solid var(--border-color)',
             background: 'rgba(255, 255, 255, 0.02)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
             flexWrap: 'wrap',
-            gap: 12,
+            gap: 10,
           }}
         >
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -181,12 +175,12 @@ export const AdminExportModal = ({ isOpen, onClose, raffle, tickets = [] }) => {
               style={{
                 padding: '7px 12px',
                 fontSize: '0.8rem',
-                background: filterMode === 'bought' ? 'rgba(168, 85, 247, 0.25)' : undefined,
-                borderColor: filterMode === 'bought' ? '#a855f7' : undefined,
-                color: filterMode === 'bought' ? '#e9d5ff' : undefined,
+                background: filterMode === 'bought' ? 'rgba(239, 68, 68, 0.2)' : undefined,
+                borderColor: filterMode === 'bought' ? '#ef4444' : undefined,
+                color: filterMode === 'bought' ? '#fca5a5' : undefined,
               }}
             >
-              Pagados y Apartados ({totalBoughtCount})
+              Tachar Pagados y Apartados
             </button>
             <button
               type="button"
@@ -200,33 +194,14 @@ export const AdminExportModal = ({ isOpen, onClose, raffle, tickets = [] }) => {
                 color: filterMode === 'paid' ? '#6ee7b7' : undefined,
               }}
             >
-              Solo Pagados ({paidCount})
+              Tachar Solo Pagados
             </button>
           </div>
 
-          <label
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 8,
-              fontSize: '0.82rem',
-              color: '#e2e8f0',
-              cursor: 'pointer',
-              background: 'rgba(255, 255, 255, 0.04)',
-              border: '1px solid var(--border-color)',
-              borderRadius: 8,
-              padding: '6px 12px',
-            }}
-          >
-            <input
-              type="checkbox"
-              checked={includeBuyers}
-              onChange={(e) => setIncludeBuyers(e.target.checked)}
-              style={{ accentColor: '#10b981' }}
-            />
-            <Users size={14} color="#38bdf8" />
-            Mostrar nombres de compradores
-          </label>
+          <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+            <strong style={{ color: '#34d399' }}>{availableCount}</strong> disponibles •{' '}
+            <strong style={{ color: '#f87171' }}>{crossedCount}</strong> tachados (X)
+          </div>
         </div>
 
         {/* Live Single-Page Preview */}
@@ -250,7 +225,7 @@ export const AdminExportModal = ({ isOpen, onClose, raffle, tickets = [] }) => {
           >
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
               <Eye size={14} color="#38bdf8" />
-              Vista previa exacta (1 sola imagen / 1 sola página PDF) • {boughtTickets.length} vendido(s) y {availableTickets.length} disponible(s)
+              Vista previa exacta (1 sola imagen / 1 sola página PDF)
             </span>
             {downloadedNotice && (
               <span style={{ color: '#34d399', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
@@ -270,7 +245,7 @@ export const AdminExportModal = ({ isOpen, onClose, raffle, tickets = [] }) => {
             >
               <img
                 src={previewUrl}
-                alt="Vista previa de números comprados"
+                alt="Vista previa del cuadro de números"
                 style={{ width: '100%', height: 'auto', display: 'block' }}
               />
             </div>
@@ -322,4 +297,3 @@ export const AdminExportModal = ({ isOpen, onClose, raffle, tickets = [] }) => {
     </div>
   );
 };
-

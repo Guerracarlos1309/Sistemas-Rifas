@@ -43,6 +43,15 @@ export const testDatabaseConnection = async () => {
         );
         CREATE INDEX IF NOT EXISTS idx_customers_name ON customers(LOWER(full_name));
         CREATE INDEX IF NOT EXISTS idx_customers_phone ON customers(phone);
+        CREATE TABLE IF NOT EXISTS admins (
+          id SERIAL PRIMARY KEY,
+          username VARCHAR(100) NOT NULL UNIQUE,
+          full_name VARCHAR(255) NOT NULL DEFAULT 'Administrador',
+          password_hash TEXT NOT NULL,
+          role VARCHAR(50) NOT NULL DEFAULT 'admin',
+          created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+          updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+        );
       `);
     } catch (migrationErr) {
       // Si la tabla aún no existe, se ignora hasta ejecutar initDb

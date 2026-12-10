@@ -1,24 +1,37 @@
 import React, { useState } from 'react';
-import { Lock, ShieldCheck, Key, X, AlertCircle } from 'lucide-react';
+import { Lock, ShieldCheck, Key, User, X, AlertCircle, Loader2 } from 'lucide-react';
+import { api } from '../services/api';
 
 export const AdminLoginModal = ({ isOpen, onClose, onLoginSuccess }) => {
-  const [pin, setPin] = useState('');
+  const [username, setUsername] = useState('admin');
+  const [password, setPassword] = useState('');
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
 
   if (!isOpen) return null;
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     setError(null);
 
-    // Clave de administrador predeterminada: admin o 1234
-    const validPins = ['admin', '1234', 'admin123'];
-    if (validPins.includes(pin.trim().toLowerCase())) {
-      onLoginSuccess();
-      setPin('');
+    if (!username.trim() || !password) {
+      setError('Ingresa usuario y contraseña de administrador.');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const response = await api.loginAdmin({
+        username: username.trim(),
+        password,
+      });
+      setPassword('');
+      if (onLoginSuccess) onLoginSuccess(response.admin);
       onClose();
-    } else {
-      setError('Clave incorrecta. (Clave por defecto: admin o 1234)');
+    } catch (err) {
+      setError(err.message || 'Usuario o contraseña incorrectos.');
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -47,9 +60,9 @@ export const AdminLoginModal = ({ isOpen, onClose, onLoginSuccess }) => {
         position: 'relative',
         borderRadius: 18,
       }}>
-        {/* Close Button */}
         <button
           onClick={onClose}
+          disabled={loading}
           style={{
             position: 'absolute',
             top: 16,
@@ -82,7 +95,7 @@ export const AdminLoginModal = ({ isOpen, onClose, onLoginSuccess }) => {
             Acceso Administrativo
           </h2>
           <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
-            Esta sección es exclusiva para el administrador para cargar ventas y gestionar boletos.
+            Ingresa tus credenciales para acceder a la zona administrativa.
           </p>
         </div>
 
@@ -105,40 +118,63 @@ export const AdminLoginModal = ({ isOpen, onClose, onLoginSuccess }) => {
         )}
 
         <form onSubmit={handleSubmit}>
-          <div style={{ marginBottom: 20 }}>
-            <label style={{ display: 'block', fontSize: '0.85rem', color: 'var(--text-muted)', marginBottom: 8, fontWeight: 600 }}>
-              PIN o Contraseña de Administrador
+          <div style={{ marginBottom: 14 }}>
+            <label style={{ display: 'block', fontSize: '0.85rem', color: 'var(--text-muted)', marginBottom: 6, fontWeight: 600 }}>
+              Usuario
             </label>
             <div style={{ position: 'relative' }}>
-              <Key size={18} color="var(--text-dim)" style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)' }} />
+              <User size={17} color="var(--text-dim)" style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)' }} />
               <input
-                type="password"
-                autoFocus
-                placeholder="Ingresa clave (ej: admin ó 1234)"
-                value={pin}
-                onChange={(e) => setPin(e.target.value)}
+                type="text"
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                disabled={loading}
                 style={{
                   width: '100%',
                   background: 'rgba(255, 255, 255, 0.06)',
                   border: '1px solid var(--border-color)',
                   borderRadius: 10,
-                  padding: '12px 14px 12px 40px',
+                  padding: '11px 14px 11px 38px',
                   color: '#ffffff',
-                  fontSize: '1rem',
+                  fontSize: '0.95rem',
                   outline: 'none',
-                  fontFamily: 'var(--font-body)',
                 }}
               />
             </div>
-            <span style={{ display: 'block', fontSize: '0.75rem', color: 'var(--text-dim)', marginTop: 6 }}>
-              💡 Clave predeterminada: <code>admin</code> o <code>1234</code>
-            </span>
+          </div>
+
+          <div style={{ marginBottom: 20 }}>
+            <label style={{ display: 'block', fontSize: '0.85rem', color: 'var(--text-muted)', marginBottom: 6, fontWeight: 600 }}>
+              Contraseña
+            </label>
+            <div style={{ position: 'relative' }}>
+              <Key size={17} color="var(--text-dim)" style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)' }} />
+              <input
+                type="password"
+                autoFocus
+                placeholder="Contraseña de administrador"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                disabled={loading}
+                style={{
+                  width: '100%',
+                  background: 'rgba(255, 255, 255, 0.06)',
+                  border: '1px solid var(--border-color)',
+                  borderRadius: 10,
+                  padding: '11px 14px 11px 38px',
+                  color: '#ffffff',
+                  fontSize: '0.95rem',
+                  outline: 'none',
+                }}
+              />
+            </div>
           </div>
 
           <div style={{ display: 'flex', gap: 10 }}>
             <button
               type="button"
               onClick={onClose}
+              disabled={loading}
               className="btn btn-secondary"
               style={{ flex: 1, padding: '10px' }}
             >
@@ -146,10 +182,12 @@ export const AdminLoginModal = ({ isOpen, onClose, onLoginSuccess }) => {
             </button>
             <button
               type="submit"
+              disabled={loading}
               className="btn btn-gold"
               style={{ flex: 1, padding: '10px' }}
             >
-              <ShieldCheck size={18} /> Entrar
+              {loading ? <Loader2 size={16} className="animate-spin" /> : <ShieldCheck size={18} />}
+              {loading ? 'Entrando...' : 'Entrar'}
             </button>
           </div>
         </form>

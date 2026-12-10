@@ -5,6 +5,8 @@ import { testDatabaseConnection } from './config/db.js';
 import raffleRoutes from './routes/raffleRoutes.js';
 import ticketRoutes from './routes/ticketRoutes.js';
 import customerRoutes from './routes/customerRoutes.js';
+import authRoutes from './routes/authRoutes.js';
+import { store } from './services/storeService.js';
 
 dotenv.config();
 
@@ -22,6 +24,7 @@ app.use((req, res, next) => {
 });
 
 // Rutas de la API
+app.use('/api/auth', authRoutes);
 app.use('/api/raffles', raffleRoutes);
 app.use('/api/raffles/:raffleId/tickets', ticketRoutes);
 app.use('/api/customers', customerRoutes);
@@ -52,6 +55,7 @@ app.listen(PORT, async () => {
   console.log(`📡 API Endpoints base: http://localhost:${PORT}/api/raffles`);
   console.log(`======================================================`);
   
-  // Probar conexión a PostgreSQL
+  // Probar conexión a PostgreSQL y asegurar administrador inicial
   await testDatabaseConnection();
+  await store.ensureDefaultAdmin();
 });
